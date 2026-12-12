@@ -305,3 +305,13 @@ body.desktop .modal { top: 36px; }
 .tunnel-status.online { color: var(--success, #3ba55d); font-weight: 600; }
 .tunnel-status.error { color: var(--danger, #e5534b); }
 .tunnel-status.reconnecting, .tunnel-status.verifying, .tunnel-status.starting { color: var(--warning, #d9a43b); }
+/* sensação de app: sem contornos de foco do navegador ao clicar, só no teclado */
+body.desktop :focus:not(:focus-visible) { outline: none; }
+body.desktop :focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+body.desktop img { -webkit-user-drag: none; }
+body.desktop a { cursor: pointer; }
+body.desktop .modal { animation: app-fade .14s ease-out; }
+body.desktop .modal > .card { animation: app-pop .16s cubic-bezier(.2,.9,.3,1.2); }
+@keyframes app-fade { from { opacity: 0; } }
+@keyframes app-pop { from { transform: scale(.94); opacity: 0; } }
+#offline-bar { position: fixed; left: 50%; top: 44px; transform: translateX(-50%); z-index: 50; background: var(--danger, #e5534b); color: #fff; padding: 6px 14px; border-radius: 8px; font-size: 13px; box-shadow: 0 4px 14px rgba(0,0,0,.35); }

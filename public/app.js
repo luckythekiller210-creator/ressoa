@@ -691,7 +691,7 @@
         send({ type: 'voice-state', sharing: true });
         if (voice.screenAudioDropped) toast('Sua tela está indo sem o som do PC: este sistema não consegue separar as vozes da chamada do resto do áudio, então o som foi desligado para não dar eco.');
       } catch (e) {
-        if (e.name !== 'NotAllowedError') toast('Falha ao compartilhar tela: ' + (e.message || e.name));
+        if (!['NotAllowedError', 'AbortError', 'NotFoundError'].includes(e.name)) toast('Falha ao compartilhar tela: ' + (e.message || e.name));
       }
     }
     updateVoiceUI();
@@ -785,7 +785,7 @@
   function connect() {
     const proto = location.protocol === 'https:' ? 'wss' : 'ws';
     ws = new WebSocket(`${proto}://${location.host}`);
-    ws.onopen = () => send({ type: 'hello', token: readLS('ressoa.auth', {}).token });
+    ws.onopen = () => { setOffline(false); send({ type: 'hello', token: readLS('ressoa.auth', {}).token }); };
     ws.onmessage = ev => {
       const m = JSON.parse(ev.data);
       switch (m.type) {
@@ -900,9 +900,16 @@
       }
     };
     ws.onclose = () => {
+      if (retry >= 1) setOffline(true);
       if (voice.active) leaveVoice();
       setTimeout(connect, Math.min(1000 * 2 ** retry++, 10000));
     };
+  }
+
+  function setOffline(on) {
+    let bar = $('#offline-bar');
+    if (!bar) { bar = el('div', { id: 'offline-bar', className: 'hidden', textContent: 'Sem conexão com o servidor. Reconectando…' }); document.body.append(bar); }
+    bar.classList.toggle('hidden', !on);
   }
 
   // ---------------- Configurações ----------------
@@ -1152,7 +1159,14 @@
       const modal = el('div', { className: 'modal' });
       const audioBox = el('input', { type: 'checkbox', checked: localStorage.getItem('ressoa.shareAudio') !== 'false' });
       audioBox.onchange = () => localStorage.setItem('ressoa.shareAudio', String(audioBox.checked));
-      const done = id => { modal.remove(); window.ressoaDesktop.pickScreen(id, audioSupported && audioBox.checked); };
+      let answered = false;
+      const onKey = e => { if (e.key === 'Escape') done(null); };
+      const done = id => {
+        if (answered) return; answered = true;
+        modal.remove(); document.removeEventListener('keydown', onKey);
+        window.ressoaDesktop.pickScreen(id, audioSupported && audioBox.checked);
+      };
+      document.addEventListener('keydown', onKey);
       const grid = el('div', { className: 'picker-grid' }, sources.map(s => {
         const item = el('button', { className: 'picker-item', title: s.name }, el('img', { src: s.thumb, alt: '' }), el('span', { textContent: s.name }));
         item.onclick = () => done(s.id);
@@ -1186,6 +1200,10 @@
       $('#tb-title').textContent = 'Ressoa  ·  ' + (!id ? 'Pessoas' : (isDM(id) ? '@' : (sv ? sv.name + '  ›  #' : '#')) + channelLabel(id));
     });
     document.addEventListener('dragstart', e => { if (e.target.tagName === 'IMG' || e.target.tagName === 'A') e.preventDefault(); });
+    // soltar um arquivo fora de um campo não abre o arquivo na janela (coisa de navegador)
+    for (const ev of ['dragover', 'drop']) window.addEventListener(ev, e => { if (!e.defaultPrevented) e.preventDefault(); });
+    // botão do meio e Ctrl+clique não abrem nada estranho
+    document.addEventListener('auxclick', e => { if (e.button === 1) e.preventDefault(); });
 
     // aba "App" nas configurações
     const tabBtn = el('button', { textContent: 'App', dataset: { tab: 'tab-app' } });

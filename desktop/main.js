@@ -135,15 +135,24 @@ ipcMain.handle('copy-text', (_e, text) => { clipboard.writeText(String(text)); r
 
 // ---- seletor de tela/janela para compartilhamento ----
 let pendingPick = null;
-ipcMain.on('screen-picked', (_e, id, withAudio) => {
+// Responde ao pedido de tela sem nunca derrubar o app (callback({}) lança erro no Electron: cancelar é callback(null)).
+function answerPick(callback, streams) {
+  try { callback(streams); return true; } catch (e) { console.warn('compartilhamento:', e.message); return false; }
+}
+ipcMain.on('screen-picked', async (_e, id, withAudio) => {
   if (!pendingPick) return;
   const { sources, callback } = pendingPick;
   pendingPick = null;
-  const source = sources.find(s => s.id === id);
-  if (!source) return callback({});
+  if (!id) return answerPick(callback, null); // cancelou
+  let source = sources.find(s => s.id === id);
+  if (!source) {
+    try { source = (await desktopCapturer.getSources({ types: ['screen', 'window'], thumbnailSize: { width: 0, height: 0 } })).find(s => s.id === id); } catch {}
+  }
+  if (!source) return answerPick(callback, null);
   // No Windows o som do PC vem do "loopback". O próprio Ressoa (vozes da chamada) é excluído pelo
   // pedido restrictOwnAudio feito na página; se o sistema não suportar, a página desliga esse áudio.
-  callback(process.platform === 'win32' && withAudio ? { video: source, audio: 'loopback' } : { video: source });
+  if (process.platform === 'win32' && withAudio && answerPick(callback, { video: source, audio: 'loopback' })) return;
+  if (!answerPick(callback, { video: source })) answerPick(callback, null);
 });
 
 function createTray() {
@@ -171,7 +180,24 @@ function createWindow() {
   });
   win.setMenu(null);
   Menu.setApplicationMenu(null);
-  win.once('ready-to-show', () => { if (!startHidden) win.show(); });
+  const ws = readConfig().window || {};
+  if (ws.width && ws.height) win.setBounds({ width: ws.width, height: ws.height, ...(Number.isFinite(ws.x) ? { x: ws.x, y: ws.y } : {}) });
+  win.once('ready-to-show', () => {
+    if (!startHidden) { if (ws.maximized) win.maximize(); win.show(); }
+    closeSplash();
+  });
+  setTimeout(closeSplash, 20000); // nunca deixa a tela de abertura presa
+  // lembra tamanho e posição da janela, como um app normal
+  const saveBounds = () => {
+    if (!win || win.isDestroyed() || win.isMinimized()) return;
+    const c = readConfig();
+    c.window = { ...(win.isMaximized() ? c.window : win.getNormalBounds()), maximized: win.isMaximized() };
+    writeConfig(c);
+  };
+  let boundsTimer;
+  for (const ev of ['resize', 'move', 'maximize', 'unmaximize']) win.on(ev, () => { clearTimeout(boundsTimer); boundsTimer = setTimeout(saveBounds, 600); });
+  // botões "voltar/avançar" do mouse não fazem nada (não é navegador)
+  win.on('app-command', e => e.preventDefault());
   win.on('focus', () => win.flashFrame(false));
 
   // fechar no X: vai para a bandeja (o servidor continua ligado para os amigos)
@@ -187,12 +213,15 @@ function createWindow() {
   });
 
   const wc = win.webContents;
+  wc.setVisualZoomLevelLimits(1, 1); // sem zoom de pinça/touchpad como em página web
   const ses = wc.session;
   ses.setPermissionRequestHandler((_wc, perm, cb) => cb(['media', 'display-capture', 'notifications', 'clipboard-sanitized-write', 'fullscreen'].includes(perm)));
   ses.setPermissionCheckHandler(() => true);
   ses.setDisplayMediaRequestHandler(async (_req, callback) => {
-    const sources = await desktopCapturer.getSources({ types: ['screen', 'window'], thumbnailSize: { width: 320, height: 180 }, fetchWindowIcons: false });
-    if (!sources.length) return callback({});
+    if (pendingPick) { answerPick(pendingPick.callback, null); pendingPick = null; } // pedido anterior sem resposta
+    let sources = [];
+    try { sources = await desktopCapturer.getSources({ types: ['screen', 'window'], thumbnailSize: { width: 320, height: 180 }, fetchWindowIcons: false }); } catch (e) { console.warn(e); }
+    if (!sources.length) return answerPick(callback, null);
     pendingPick = { sources, callback };
     wc.send('pick-screen', sources.map(s => ({ id: s.id, name: s.name, thumb: s.thumbnail.toDataURL() })), process.platform === 'win32');
   });
@@ -208,7 +237,7 @@ function createWindow() {
     if (input.type !== 'keyDown') return;
     const ctrl = input.control || input.meta;
     const key = input.key.toLowerCase();
-    if (key === 'f5' || (ctrl && key === 'r')) e.preventDefault();
+    if (key === 'f5' || (ctrl && key === 'r') || (input.alt && (key === 'arrowleft' || key === 'arrowright')) || key === 'browserback' || key === 'browserforward' || (ctrl && (key === 'p' || key === 's' || key === 'u'))) e.preventDefault();
     else if (ctrl && (key === '=' || key === '+')) { wc.setZoomLevel(Math.min(wc.getZoomLevel() + 0.5, 4)); e.preventDefault(); }
     else if (ctrl && key === '-') { wc.setZoomLevel(Math.max(wc.getZoomLevel() - 0.5, -3)); e.preventDefault(); }
     else if (ctrl && key === '0') { wc.setZoomLevel(0); e.preventDefault(); }
@@ -253,8 +282,24 @@ async function serverAlive(url) {
   } catch { return false; }
 }
 
+let splash = null;
+function showSplash() {
+  if (process.argv.includes('--hidden')) return;
+  splash = new BrowserWindow({
+    width: 300, height: 320, frame: false, transparent: true, resizable: false, movable: true, skipTaskbar: false,
+    alwaysOnTop: false, show: false, title: 'Ressoa', icon: path.join(__dirname, 'icon.png'), backgroundColor: '#00000000',
+    webPreferences: { sandbox: true },
+  });
+  splash.setMenu(null);
+  splash.loadFile(path.join(__dirname, 'splash.html'));
+  splash.once('ready-to-show', () => splash?.show());
+  splash.on('closed', () => { splash = null; });
+}
+function closeSplash() { if (splash && !splash.isDestroyed()) splash.destroy(); splash = null; }
+
 let fallbackFrom = null;
 app.whenReady().then(async () => {
+  showSplash();
   if (config.server && !(await serverAlive(config.server))) {
     // Servidor salvo não responde: abre o servidor deste PC. Link temporário da Cloudflare nunca volta, então esquece ele.
     fallbackFrom = config.server;
