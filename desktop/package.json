@@ -1,7 +1,7 @@
 {
   "name": "ressoa-desktop",
   "productName": "Ressoa",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "Ressoa: texto, voz e compartilhamento de tela",
   "author": "Ressoa",
   "main": "main.js",

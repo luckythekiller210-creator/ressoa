@@ -1,7 +1,7 @@
 // Ressoa Desktop: app nativo (Electron) com o servidor embutido.
 // Janela sem moldura com barra de título própria, ícone na bandeja, menu de contexto nativo,
 // notificações do Windows, instância única e atalhos de navegador desligados.
-const { app, BrowserWindow, desktopCapturer, ipcMain, Menu, shell, clipboard, Tray, nativeImage, Notification, powerMonitor } = require('electron');
+const { net, app, BrowserWindow, desktopCapturer, ipcMain, Menu, shell, clipboard, Tray, nativeImage, Notification, powerMonitor } = require('electron');
 const Tunnel = require('./tunnel');
 const path = require('path');
 const fs = require('fs');
@@ -52,7 +52,9 @@ async function startLocalServer() {
 
 function setServer(url) {
   const c = readConfig();
-  if (url) c.server = url.replace(/\/+$/, ''); else delete c.server;
+  url = (url || '').trim().replace(/\/+$/, '');
+  if (url && tunnel.url && url === tunnel.url) url = ''; // é o seu próprio link: usa o servidor local
+  if (url) c.server = url; else delete c.server;
   writeConfig(c);
   quitting = true;
   app.relaunch(); app.exit(0);
@@ -119,7 +121,11 @@ ipcMain.handle('set-prefs', (_e, p) => {
 
 // ---- link público para amigos (servidor no próprio PC) ----
 const tunnel = new Tunnel(path.join(app.getPath('userData'), 'bin'));
-ipcMain.handle('tunnel-status', () => ({ available: !config.server, url: tunnel.url }));
+tunnel.on('state', st => {
+  for (const w of BrowserWindow.getAllWindows()) if (!w.isDestroyed()) w.webContents.send('tunnel-state', st);
+  if (tray && !tray.isDestroyed?.()) tray.setToolTip(st.state === 'online' ? 'Ressoa (link para amigos ligado)' : 'Ressoa');
+});
+ipcMain.handle('tunnel-status', () => ({ available: !config.server, ...tunnel.status() }));
 ipcMain.handle('tunnel-start', async e => {
   if (config.server) throw new Error('Você está conectado ao servidor de outra pessoa.');
   return tunnel.start(localPort, p => e.sender.send('tunnel-progress', p));
@@ -145,6 +151,8 @@ function createTray() {
   tray.setToolTip('Ressoa');
   tray.setContextMenu(Menu.buildFromTemplate([
     { label: 'Abrir o Ressoa', click: showWindow },
+    { label: 'Conectar a outro servidor…', click: () => { showWindow(); openConnectWindow(); } },
+    { label: 'Usar meu servidor (este PC)', enabled: !!config.server, click: () => setServer('') },
     { type: 'separator' },
     { label: 'Sair do Ressoa', click: () => { quitting = true; app.quit(); } },
   ]));
@@ -224,6 +232,11 @@ function createWindow() {
     if (items.length) Menu.buildFromTemplate(items).popup({ window: win });
   });
 
+  win.webContents.on('did-navigate', (_e, url, code) => {
+    if (config.server && code >= 500 && url.startsWith(config.server)) {
+      win.loadFile(path.join(__dirname, 'connect.html'), { query: { current: config.server, error: '1' } });
+    }
+  });
   win.loadURL(targetUrl()).catch(() => {
     win.loadFile(path.join(__dirname, 'connect.html'), { query: { current: config.server || '', error: '1' } });
   });
@@ -232,12 +245,32 @@ function createWindow() {
 app.on('second-instance', showWindow);
 app.on('before-quit', () => { quitting = true; tunnel.stop(); });
 
+// Testa se o servidor salvo responde de verdade (links trycloudflare antigos dão "Error 1016").
+async function serverAlive(url) {
+  try {
+    const res = await net.fetch(url.replace(/\/+$/, '') + '/healthz', { signal: AbortSignal.timeout(8000), cache: 'no-store' });
+    return res.ok;
+  } catch { return false; }
+}
+
+let fallbackFrom = null;
 app.whenReady().then(async () => {
+  if (config.server && !(await serverAlive(config.server))) {
+    // Servidor salvo não responde: abre o servidor deste PC. Link temporário da Cloudflare nunca volta, então esquece ele.
+    fallbackFrom = config.server;
+    if (/trycloudflare\.com/i.test(config.server)) { const c = readConfig(); delete c.server; writeConfig(c); }
+    delete config.server;
+  }
   if (!config.server) {
     try { dataDir = await startLocalServer(); } catch (e) { console.error('Falha ao iniciar servidor local', e); }
   }
   createTray();
   createWindow();
+  if (fallbackFrom) {
+    try {
+      new Notification({ title: 'Ressoa', body: `O servidor ${new URL(fallbackFrom).host} não respondeu, então abri o seu próprio servidor. Para entrar no de um amigo, peça o link novo e use ☰ → Conectar a outro servidor.` }).show();
+    } catch {}
+  }
   powerMonitor.on('shutdown', () => { quitting = true; app.quit(); }); // não segura o desligamento do Windows
 });
 

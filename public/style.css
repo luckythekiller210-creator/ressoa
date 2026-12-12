@@ -299,3 +299,9 @@ body.desktop .modal { top: 36px; }
 .choice-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .choice-grid button { padding: 18px 10px; background: var(--bg-input); color: var(--text); display: flex; flex-direction: column; gap: 6px; align-items: center; }
 .choice-grid button span { font-size: 28px; }
+#btn-invite.link-busy { background: var(--warning, #d9a43b); border-radius: 8px; animation: link-pulse 1.2s ease-in-out infinite; }
+@keyframes link-pulse { 50% { opacity: .55; } }
+.tunnel-status { margin: 0; color: var(--muted, #999); }
+.tunnel-status.online { color: var(--success, #3ba55d); font-weight: 600; }
+.tunnel-status.error { color: var(--danger, #e5534b); }
+.tunnel-status.reconnecting, .tunnel-status.verifying, .tunnel-status.starting { color: var(--warning, #d9a43b); }

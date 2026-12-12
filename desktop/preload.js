@@ -8,6 +8,7 @@ contextBridge.exposeInMainWorld('ressoaDesktop', {
   tunnelStatus: () => ipcRenderer.invoke('tunnel-status'),
   startTunnel: () => ipcRenderer.invoke('tunnel-start'),
   stopTunnel: () => ipcRenderer.invoke('tunnel-stop'),
+  onTunnelState: fn => ipcRenderer.on('tunnel-state', (_e, st) => fn(st)),
   onTunnelProgress: fn => ipcRenderer.on('tunnel-progress', (_e, p) => fn(p)),
   copy: text => ipcRenderer.invoke('copy-text', text),
   appMenu: (x, y) => ipcRenderer.send('app-menu', { x, y }),

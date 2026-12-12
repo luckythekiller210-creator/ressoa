@@ -1203,34 +1203,39 @@
 
   // ---------------- Versão desktop: link público para amigos ----------------
   if (window.ressoaDesktop?.tunnelStatus) {
-    const setInviteUI = (url, status = '') => {
+    const busy = st => ['starting', 'verifying', 'reconnecting'].includes(st);
+    const applyTunnel = st => {
+      const url = st.state === 'online' ? st.url : null;
       $('#invite-link-row').classList.toggle('hidden', !url);
       $('#invite-link').value = url || '';
-      $('#invite-start').classList.toggle('hidden', !!url);
-      $('#invite-stop').classList.toggle('hidden', !url);
-      $('#invite-status').textContent = status;
+      $('#invite-start').classList.toggle('hidden', st.state !== 'off' && st.state !== 'error');
+      $('#invite-start').textContent = st.state === 'error' ? 'Tentar de novo' : 'Gerar link';
+      $('#invite-stop').classList.toggle('hidden', st.state === 'off' || st.state === 'error');
+      $('#invite-stop').textContent = url ? 'Desligar link' : 'Cancelar';
+      const msg = st.state === 'error' ? 'Erro: ' + String(st.message || '').split('\n')[0] : (st.message || '');
+      $('#invite-status').textContent = msg;
+      $('#invite-status').className = 'tunnel-status ' + st.state;
       $('#btn-invite').classList.toggle('sharing-link', !!url);
+      $('#btn-invite').classList.toggle('link-busy', busy(st.state));
+      if (prevUrl && url && url !== prevUrl) toast('O link para amigos mudou. Mande o novo link para eles.');
+      if (url) prevUrl = url;
     };
+    let prevUrl = null;
     window.ressoaDesktop.tunnelStatus().then(s => {
       if (!s.available) return;
       $('#btn-invite').classList.remove('hidden');
-      setInviteUI(s.url);
+      applyTunnel(s);
     });
+    window.ressoaDesktop.onTunnelState?.(applyTunnel);
     $('#btn-invite').onclick = () => $('#invite').classList.remove('hidden');
     $('#invite-close').onclick = () => $('#invite').classList.add('hidden');
     $('#invite').onclick = e => { if (e.target.id === 'invite') $('#invite').classList.add('hidden'); };
     window.ressoaDesktop.onTunnelProgress(p => { $('#invite-status').textContent = `Baixando componente da Cloudflare (só na primeira vez)… ${Math.round(p * 100)}%`; });
-    $('#invite-start').onclick = async () => {
-      $('#invite-start').disabled = true;
-      $('#invite-status').textContent = 'Criando link…';
-      try {
-        const url = await window.ressoaDesktop.startTunnel();
-        setInviteUI(url, 'Link pronto! Mande para seus amigos.');
-      } catch (e) {
-        console.error(e); setInviteUI(null, 'Erro: ' + String(e.message || e).replace(/^Error invoking remote method '[^']+': (Error: )?/, '').split('\n')[0]);
-      } finally { $('#invite-start').disabled = false; }
+    $('#invite-start').onclick = () => {
+      prevUrl = null;
+      window.ressoaDesktop.startTunnel().catch(e => console.warn('link:', e));
     };
-    $('#invite-stop').onclick = async () => { await window.ressoaDesktop.stopTunnel(); setInviteUI(null, 'Link desligado.'); };
+    $('#invite-stop').onclick = async () => { await window.ressoaDesktop.stopTunnel(); prevUrl = null; };
     $('#invite-copy').onclick = async () => {
       await window.ressoaDesktop.copy($('#invite-link').value);
       $('#invite-copy').textContent = 'Copiado ✓';
