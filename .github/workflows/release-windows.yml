@@ -1,0 +1,56 @@
+name: Gerar instalador Windows
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'desktop/**'
+      - 'public/**'
+      - 'server.js'
+      - 'store.js'
+      - 'themes/**'
+      - 'mods/**'
+      - '.github/workflows/release-windows.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Instalar NSIS
+        run: choco install nsis -y --no-progress
+      - name: Instalar dependências
+        working-directory: desktop
+        run: npm ci
+      - name: Gerar app
+        working-directory: desktop
+        run: |
+          node prepare.js
+          npx electron-builder --win zip --x64 --publish never
+      - name: Gerar instalador
+        working-directory: desktop
+        shell: pwsh
+        run: |
+          $env:PATH = "C:\Program Files (x86)\NSIS;$env:PATH"
+          node build/make-installer.js
+      - name: Publicar release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          V=$(node -p "require('./desktop/package.json').version")
+          cp "desktop/dist/Ressoa-Setup-$V.exe" Ressoa-Setup.exe
+          cp "desktop/dist/Ressoa-$V-x64.zip" Ressoa-Desktop-Windows.zip
+          NOTES="Baixe o **Ressoa-Setup.exe** e abra. Se o Windows mostrar \"O Windows protegeu o computador\", clique em **Mais informações** e depois em **Executar assim mesmo** (o app não tem assinatura digital paga). O Ressoa-Desktop-Windows.zip é a versão portátil, sem instalar."
+          if gh release view "v$V" >/dev/null 2>&1; then
+            gh release upload "v$V" Ressoa-Setup.exe Ressoa-Desktop-Windows.zip --clobber
+          else
+            gh release create "v$V" Ressoa-Setup.exe Ressoa-Desktop-Windows.zip --title "Ressoa $V" --notes "$NOTES" --target "$GITHUB_SHA"
+          fi
