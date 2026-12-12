@@ -1,0 +1,10 @@
+# Deploy no Render.com: New > Blueprint > escolha o repositório.
+services:
+  - type: web
+    name: ressoa
+    runtime: docker
+    plan: free
+    healthCheckPath: /healthz
+    envVars:
+      - key: SERVER_PASSWORD
+        generateValue: true

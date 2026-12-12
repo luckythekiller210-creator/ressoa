@@ -1,0 +1,11 @@
+{
+  "id": "floresta", "name": "Floresta", "author": "Ressoa", "version": "1.0.0",
+  "description": "Verdes escuros e tons de musgo.",
+  "vars": {
+    "--bg-app": "#0e1712", "--bg-sidebar": "#132019", "--bg-chat": "#182a20", "--bg-input": "#20372a",
+    "--bg-hover": "#264232", "--bg-active": "#2f5240", "--text": "#e4f2e7", "--text-muted": "#8fb39a",
+    "--accent": "#7bc96f", "--accent-2": "#e0b84f", "--accent-text": "#0e1712", "--danger": "#e86a5a",
+    "--success": "#7bc96f", "--border": "#25402f", "--radius": "16px",
+    "--font": "system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif"
+  }
+}

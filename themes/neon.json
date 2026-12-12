@@ -1,0 +1,12 @@
+{
+  "id": "neon", "name": "Neon Noturno", "author": "Ressoa", "version": "1.0.0",
+  "description": "Preto profundo com brilho neon. Exemplo de skin com CSS extra.",
+  "vars": {
+    "--bg-app": "#050507", "--bg-sidebar": "#0b0b12", "--bg-chat": "#0e0e17", "--bg-input": "#161624",
+    "--bg-hover": "#1d1d30", "--bg-active": "#26263f", "--text": "#f2f2ff", "--text-muted": "#8686a8",
+    "--accent": "#ff2bd6", "--accent-2": "#00e5ff", "--accent-text": "#050507", "--danger": "#ff3355",
+    "--success": "#39ff88", "--border": "#22223a", "--radius": "4px",
+    "--font": "'JetBrains Mono', 'Fira Code', ui-monospace, monospace"
+  },
+  "css": ".brand span{ text-shadow:0 0 8px var(--accent),0 0 18px var(--accent);} .composer button{ box-shadow:0 0 12px var(--accent);} .avatar{ box-shadow:0 0 0 2px var(--accent-2);}"
+}

@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<html lang="pt-BR"><head><meta charset="utf-8"><title>Conectar a um servidor</title>
+<style>
+body{margin:0;font-family:system-ui,sans-serif;background:#15172b;color:#e8e9ff;display:grid;place-items:center;height:100vh}
+form{width:380px;display:flex;flex-direction:column;gap:12px}
+h2{margin:0;font-size:18px} p{margin:0;color:#9497c4;font-size:13px}
+input{background:#252848;border:1px solid #2b2e55;border-radius:8px;padding:10px;color:inherit;font:inherit}
+.row{display:flex;gap:8px} button{flex:1;border:0;border-radius:8px;padding:10px;cursor:pointer;font:inherit;background:#7c5cff;color:#fff}
+button.sec{background:#252848} .err{color:#ff5c7a}
+</style></head><body>
+<form id="f">
+  <h2>Conectar a um servidor</h2>
+  <p id="msg">Cole o endereço do servidor de um amigo (ex.: https://algo.trycloudflare.com) ou deixe vazio para usar o seu próprio.</p>
+  <input id="url" placeholder="https://..." autofocus>
+  <div class="row"><button type="button" class="sec" id="local">Usar meu servidor</button><button type="submit">Conectar</button></div>
+</form>
+<script>
+const q = new URLSearchParams(location.search);
+document.getElementById('url').value = q.get('current') || '';
+if (q.get('error')) { const m = document.getElementById('msg'); m.textContent = 'Não foi possível conectar a ' + (q.get('current') || 'servidor local') + '. Tente outro endereço.'; m.className = 'err'; }
+document.getElementById('f').onsubmit = e => {
+  e.preventDefault();
+  let u = document.getElementById('url').value.trim();
+  if (u && !/^https?:\/\//.test(u)) u = 'https://' + u;
+  window.ressoaDesktop.setServer(u);
+};
+document.getElementById('local').onclick = () => window.ressoaDesktop.setServer('');
+</script></body></html>

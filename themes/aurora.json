@@ -1,0 +1,11 @@
+{
+  "id": "aurora", "name": "Aurora", "author": "Ressoa", "version": "1.0.0",
+  "description": "Tema escuro padrão, roxo com verde-água.",
+  "vars": {
+    "--bg-app": "#0f1020", "--bg-sidebar": "#15172b", "--bg-chat": "#1b1d36", "--bg-input": "#252848",
+    "--bg-hover": "#2a2d52", "--bg-active": "#34386a", "--text": "#e8e9ff", "--text-muted": "#9497c4",
+    "--accent": "#7c5cff", "--accent-2": "#20d6b5", "--accent-text": "#ffffff", "--danger": "#ff5c7a",
+    "--success": "#2ee59d", "--border": "#2b2e55", "--radius": "12px",
+    "--font": "system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif"
+  }
+}

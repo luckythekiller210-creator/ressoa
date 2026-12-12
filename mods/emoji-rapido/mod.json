@@ -1,0 +1,2 @@
+{ "id": "emoji-rapido", "name": "Emoji rápido", "version": "1.0.0", "author": "Ressoa",
+  "description": "Troca atalhos como :fogo: e <3 por emojis e destaca quando mencionam seu nome.", "main": "index.js" }

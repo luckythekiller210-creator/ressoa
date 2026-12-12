@@ -1,0 +1,11 @@
+{
+  "id": "papel", "name": "Papel", "author": "Ressoa", "version": "1.0.0",
+  "description": "Tema claro e limpo.",
+  "vars": {
+    "--bg-app": "#e9e6df", "--bg-sidebar": "#f4f1ea", "--bg-chat": "#fffdf8", "--bg-input": "#efebe2",
+    "--bg-hover": "#e6e1d6", "--bg-active": "#dcd5c6", "--text": "#2a2620", "--text-muted": "#7b7366",
+    "--accent": "#d9623b", "--accent-2": "#3b8ad9", "--accent-text": "#ffffff", "--danger": "#c93636",
+    "--success": "#2f9e5b", "--border": "#ddd6c8", "--radius": "8px",
+    "--font": "Georgia, 'Times New Roman', serif"
+  }
+}

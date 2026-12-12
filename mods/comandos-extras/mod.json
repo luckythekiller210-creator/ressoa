@@ -1,0 +1,2 @@
+{ "id": "comandos-extras", "name": "Comandos extras", "version": "1.0.0", "author": "Ressoa",
+  "description": "Adiciona /shrug, /dado, /moeda, /limpar e um botão de tema aleatório.", "main": "index.js" }

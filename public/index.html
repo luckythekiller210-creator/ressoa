@@ -1,0 +1,250 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Ressoa</title>
+  <link rel="icon" href="/icon.svg">
+  <link rel="stylesheet" href="/style.css">
+  <style id="theme-extra-css"></style>
+</head>
+<body>
+  <div id="app" class="layout">
+    <!-- Trilho: Início (DMs) e servidores -->
+    <nav id="rail" class="rail"></nav>
+
+    <!-- Barra lateral: lista de DMs (Início) ou canais do servidor -->
+    <aside class="sidebar">
+      <header class="side-head" id="side-head"></header>
+      <nav class="channels">
+        <div id="server-nav">
+          <div class="section-title">Canais de texto <button class="add-ch owner-only" data-type="text" title="Criar canal de texto">＋</button></div>
+          <ul id="text-channels"></ul>
+          <div class="section-title">Salas de voz <button class="add-ch owner-only" data-type="voice" title="Criar sala de voz">＋</button></div>
+          <ul id="voice-channels"></ul>
+        </div>
+        <div id="home-nav" class="hidden">
+          <ul><li class="channel" id="people-link"><span class="ico">👥</span> Pessoas</li></ul>
+          <div class="section-title">Mensagens diretas</div>
+          <ul id="dm-list"></ul>
+        </div>
+      </nav>
+
+      <section id="voice-panel" class="voice-panel hidden">
+        <div class="vp-status"><span class="dot"></span> Voz conectada<br><small id="vp-room"></small></div>
+        <button id="btn-watch" class="watch-btn hidden" type="button">📺 Ver transmissão</button>
+        <div class="vp-buttons">
+          <button id="btn-mute" title="Silenciar microfone">🎙️</button>
+          <button id="btn-deafen" title="Ensurdecer">🎧</button>
+          <button id="btn-share" title="Compartilhar tela">🖥️</button>
+          <button id="btn-leave" class="danger" title="Sair da chamada">📴</button>
+        </div>
+      </section>
+
+      <footer class="me">
+        <div id="me-avatar" class="avatar"></div>
+        <div class="me-name" id="me-name"></div>
+        <button id="btn-invite" class="icon-btn hidden" title="Link para amigos entrarem no seu PC">🌐</button>
+        <button id="btn-settings" class="icon-btn" title="Configurações">⚙️</button>
+      </footer>
+    </aside>
+
+    <!-- Área principal -->
+    <main class="main">
+      <header class="topbar">
+        <span class="hash" id="channel-icon">#</span><span id="channel-title"></span>
+        <button id="btn-call" class="call-btn hidden" title="Chamada de voz">📞 Ligar</button>
+        <div class="topbar-tools" id="toolbar"></div>
+      </header>
+
+      <section id="stage-wrap" class="stage-wrap hidden">
+        <div class="stage-head"><span>🔴 Transmissões ao vivo</span><button id="stage-hide" type="button" class="secondary">Ocultar</button></div>
+        <section id="stage" class="stage"></section>
+      </section>
+
+      <section id="people" class="people hidden"></section>
+
+      <section id="messages" class="messages"></section>
+      <div id="typing" class="typing"></div>
+      <form id="composer" class="composer" autocomplete="off">
+        <textarea id="input" maxlength="2000" rows="1" placeholder="Escreva uma mensagem…"></textarea>
+        <button type="submit">Enviar</button>
+      </form>
+    </main>
+
+    <!-- Membros -->
+    <aside class="members">
+      <div class="section-title"><span id="members-title">Membros</span>&nbsp;—&nbsp;<span id="online-count">0</span></div>
+      <ul id="member-list"></ul>
+    </aside>
+  </div>
+
+  <div id="toast" class="toast hidden"></div>
+
+  <!-- Modal de entrada: entrar / criar conta -->
+  <div id="login" class="modal hidden">
+    <form class="card" id="login-form">
+      <img src="/icon.svg" alt="" width="56" height="56">
+      <h1>Bem-vindo ao Ressoa</h1>
+      <div class="tabs center-tabs">
+        <button type="button" data-mode="login" class="active">Entrar</button>
+        <button type="button" data-mode="register">Criar conta</button>
+      </div>
+      <label>Usuário<input id="login-user" maxlength="24" autocomplete="username" required autofocus></label>
+      <label>Senha<input id="login-pass" type="password" autocomplete="current-password" required></label>
+      <label class="reg-only hidden">Nome de exibição<input id="login-name" maxlength="32" placeholder="Como os outros vão te ver"></label>
+      <label class="reg-only hidden">Sua cor<input id="login-color" type="color" value="#7c5cff"></label>
+      <label id="login-server-wrap" class="hidden">Senha do servidor<input id="login-server-pass" type="password"></label>
+      <p id="login-error" class="error hidden"></p>
+      <button type="submit" id="login-submit">Entrar</button>
+      <small class="muted">Sua conta, foto, bio, configurações e mensagens ficam salvas no servidor. Dá pra entrar de qualquer aparelho.</small>
+    </form>
+  </div>
+
+  <!-- Proteger conta antiga (criada antes de existir login) -->
+  <div id="protect" class="modal hidden">
+    <form class="card" id="protect-form">
+      <h1>Proteja sua conta</h1>
+      <p class="muted" style="margin:0">Crie um usuário e senha para não perder seu perfil e suas mensagens e poder entrar de outros aparelhos.</p>
+      <label>Usuário<input id="protect-user" maxlength="24" required></label>
+      <label>Senha<input id="protect-pass" type="password" required minlength="6"></label>
+      <label id="protect-server-wrap" class="hidden">Senha do servidor<input id="protect-server-pass" type="password"></label>
+      <p id="protect-error" class="error hidden"></p>
+      <div class="row center" style="margin:0"><button type="button" id="protect-later" class="secondary">Agora não</button><button type="submit">Salvar</button></div>
+    </form>
+  </div>
+
+  <!-- Modal de configurações -->
+  <div id="settings" class="modal hidden">
+    <div class="card wide">
+      <header class="settings-head">
+        <div class="tabs">
+          <button data-tab="tab-profile" class="active">Perfil</button>
+          <button data-tab="tab-themes">Aparência</button>
+          <button data-tab="tab-mods">Mods</button>
+          <button data-tab="tab-audio">Áudio</button>
+        </div>
+        <button id="settings-close" class="icon-btn" title="Fechar">✕</button>
+      </header>
+
+      <div id="tab-profile" class="tab">
+        <div class="profile-row">
+          <div id="profile-preview" class="avatar xl"></div>
+          <div class="profile-actions">
+            <label class="file-btn">Trocar foto ou GIF…<input type="file" id="avatar-input" accept="image/png,image/jpeg,image/gif,image/webp" hidden></label>
+            <button id="avatar-remove" type="button" class="secondary">Remover foto</button>
+            <small class="muted">PNG, JPG, WEBP ou GIF animado, até 4 MB.</small>
+            <small id="avatar-status" class="muted"></small>
+          </div>
+        </div>
+        <label>Nome de exibição<input id="profile-name" maxlength="32"></label>
+        <label>Sobre mim <span class="val" id="bio-count"></span><textarea id="profile-bio" maxlength="190" rows="3" placeholder="Conte algo sobre você"></textarea></label>
+        <label>Cor<input id="profile-color" type="color"></label>
+        <button id="profile-save" type="button">Salvar perfil</button>
+
+        <h3>Conta</h3>
+        <p class="muted" style="margin:0">Usuário: <b id="account-user"></b></p>
+        <div class="grid2">
+          <label>Senha atual<input id="pw-current" type="password" autocomplete="current-password"></label>
+          <label>Nova senha<input id="pw-new" type="password" autocomplete="new-password" minlength="6"></label>
+        </div>
+        <div class="row" style="margin:0">
+          <button id="pw-save" type="button" class="secondary">Trocar senha</button>
+          <button id="export-data" type="button" class="secondary">⬇️ Baixar meus dados</button>
+          <button id="logout" type="button" class="danger">Sair da conta</button>
+        </div>
+        <small id="account-status" class="muted"></small>
+      </div>
+
+      <div id="tab-themes" class="tab hidden">
+        <p class="muted">Escolha um tema ou importe uma skin (.json). Temas são só variáveis CSS, então dá pra criar os seus.</p>
+        <div id="theme-list" class="theme-grid"></div>
+        <div class="row">
+          <label class="file-btn">Importar skin…<input type="file" id="theme-import" accept=".json,application/json" hidden></label>
+          <button id="theme-export" type="button">Exportar tema atual</button>
+        </div>
+        <h3>Ajuste fino</h3>
+        <div id="theme-editor" class="theme-editor"></div>
+      </div>
+
+      <div id="tab-mods" class="tab hidden">
+        <p class="muted">Mods são scripts que usam a API <code>Ressoa.registerMod</code>. Mudanças de ativação valem depois de recarregar a página.</p>
+        <ul id="mod-list" class="mod-list"></ul>
+        <button id="reload" type="button">Recarregar agora</button>
+      </div>
+
+      <div id="tab-audio" class="tab hidden">
+        <div class="grid2">
+          <label>Microfone<select id="mic-select"></select></label>
+          <label>Saída de áudio<select id="out-select"></select></label>
+          <label>Volume do microfone <span id="in-vol-val" class="val"></span><input type="range" id="in-vol" min="0" max="200"></label>
+          <label>Volume geral <span id="out-vol-val" class="val"></span><input type="range" id="out-vol" min="0" max="200"></label>
+        </div>
+
+        <h3>Supressão de ruído</h3>
+        <div class="radio-group">
+          <label><input type="radio" name="suppression" value="rnnoise"> <b>Forte (IA RNNoise)</b> <small class="muted">tira teclado, ventilador e barulho de fundo</small></label>
+          <label><input type="radio" name="suppression" value="browser"> <b>Padrão</b> <small class="muted">a supressão do próprio navegador</small></label>
+          <label><input type="radio" name="suppression" value="off"> <b>Desligada</b></label>
+        </div>
+        <label><input type="checkbox" id="echo"> Cancelamento de eco</label>
+        <label><input type="checkbox" id="agc"> Ganho automático (iguala o volume da sua voz)</label>
+
+        <h3>Sensibilidade do microfone</h3>
+        <label><input type="checkbox" id="auto-sens"> Ajustar automaticamente</label>
+        <div class="meter"><div id="meter-fill" class="meter-fill"></div><div id="meter-threshold" class="meter-threshold"></div></div>
+        <input type="range" id="sens" min="-100" max="0" step="1">
+        <small class="muted">Fale normalmente: a barra fica verde quando sua voz passa do limite e vai para a chamada. Arraste para ajustar.</small>
+        <div class="row">
+          <button id="mic-monitor" type="button" class="secondary">🎧 Ouvir meu microfone</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Convidar amigos (app de desktop, servidor no próprio PC) -->
+  <div id="invite" class="modal hidden">
+    <div class="card">
+      <div class="settings-head"><h1>Convidar amigos</h1><button id="invite-close" class="icon-btn" title="Fechar">✕</button></div>
+      <p class="muted" id="invite-desc">Seu PC vira o servidor. O Ressoa cria um link público seguro (HTTPS) para seus amigos entrarem pelo navegador ou pelo app.</p>
+      <div id="invite-link-row" class="row hidden" style="margin:0">
+        <input id="invite-link" readonly style="flex:1">
+        <button id="invite-copy" type="button">Copiar</button>
+      </div>
+      <p id="invite-status" class="muted" style="margin:0"></p>
+      <button id="invite-start" type="button">Gerar link</button>
+      <button id="invite-stop" type="button" class="danger hidden">Desligar link</button>
+      <small class="muted">O link funciona enquanto o Ressoa estiver aberto no seu PC e muda cada vez que você gerar de novo. Amigos com o app usam o menu Ressoa → Conectar a outro servidor.</small>
+    </div>
+  </div>
+
+  <!-- Chamada recebida -->
+  <div id="ring" class="modal hidden">
+    <div class="card ring-card">
+      <div id="ring-avatar" class="avatar xl"></div>
+      <h1 id="ring-title"></h1>
+      <div class="row center">
+        <button id="ring-decline" class="danger">Recusar</button>
+        <button id="ring-accept" class="accept">Atender</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Popover de volume por pessoa -->
+  <!-- Cartão de perfil -->
+  <div id="vol-pop" class="popover user-card hidden">
+    <div class="uc-banner"></div>
+    <div id="uc-avatar" class="avatar xl"></div>
+    <b id="vol-pop-name" class="uc-name"></b>
+    <small id="uc-username" class="muted"></small>
+    <p id="uc-bio" class="uc-bio"></p>
+    <small id="uc-since" class="muted"></small>
+    <label id="uc-vol">Volume <span id="vol-pop-val"></span><input type="range" id="vol-pop-range" min="0" max="200"></label>
+    <button id="vol-pop-dm" type="button">Mandar mensagem</button>
+  </div>
+
+  <script src="/theming.js"></script>
+  <script src="/voice.js"></script>
+  <script src="/app.js"></script>
+</body>
+</html>

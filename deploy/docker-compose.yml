@@ -1,0 +1,39 @@
+# Ressoa em um servidor (VPS) com HTTPS automático.
+# 1) Aponte seu domínio (ex.: ressoa.seudominio.com) para o IP do servidor.
+# 2) Crie um arquivo .env nesta pasta com DOMAIN, SERVER_PASSWORD etc. (veja .env.exemplo)
+# 3) docker compose up -d
+services:
+  ressoa:
+    build: ..
+    restart: unless-stopped
+    environment:
+      - SERVER_PASSWORD=${SERVER_PASSWORD:-}
+      - TURN_URL=${TURN_URL:-}
+      - TURN_USER=${TURN_USER:-}
+      - TURN_PASS=${TURN_PASS:-}
+    volumes:
+      - ressoa-data:/data
+
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    ports: ["80:80", "443:443"]
+    command: caddy reverse-proxy --from ${DOMAIN} --to ressoa:3000
+    volumes:
+      - caddy-data:/data
+
+  # Opcional: servidor TURN para quem está em rede muito fechada (4G, empresa, faculdade).
+  # Ative com:  docker compose --profile turn up -d
+  turn:
+    image: coturn/coturn:4.6
+    restart: unless-stopped
+    profiles: ["turn"]
+    network_mode: host
+    command: >
+      -n --log-file=stdout --listening-port=3478 --fingerprint --lt-cred-mech
+      --user=${TURN_USER}:${TURN_PASS} --realm=${DOMAIN}
+      --min-port=49160 --max-port=49200
+
+volumes:
+  ressoa-data:
+  caddy-data:

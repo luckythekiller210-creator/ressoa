@@ -1,0 +1,244 @@
+// Ressoa Desktop: app nativo (Electron) com o servidor embutido.
+// Janela sem moldura com barra de título própria, ícone na bandeja, menu de contexto nativo,
+// notificações do Windows, instância única e atalhos de navegador desligados.
+const { app, BrowserWindow, desktopCapturer, ipcMain, Menu, shell, clipboard, Tray, nativeImage, Notification, powerMonitor } = require('electron');
+const Tunnel = require('./tunnel');
+const path = require('path');
+const fs = require('fs');
+
+const PORT = Number(process.env.PORT) || 3000;
+const CONFIG = path.join(app.getPath('userData'), 'config.json');
+const readConfig = () => { try { return JSON.parse(fs.readFileSync(CONFIG, 'utf8')); } catch { return {}; } };
+const writeConfig = c => { fs.mkdirSync(path.dirname(CONFIG), { recursive: true }); fs.writeFileSync(CONFIG, JSON.stringify(c, null, 2)); };
+const config = readConfig();
+let localPort = PORT;
+const targetUrl = () => config.server || `http://localhost:${localPort}`;
+const prefs = () => ({ closeToTray: true, ...readConfig().prefs });
+
+app.setAppUserModelId('app.ressoa.desktop'); // nome certo nas notificações do Windows
+// Servidores remotos em http precisam ser tratados como seguros para liberar microfone e tela.
+if (config.server && config.server.startsWith('http://')) {
+  app.commandLine.appendSwitch('unsafely-treat-insecure-origin-as-secure', new URL(config.server).origin);
+}
+
+if (!app.requestSingleInstanceLock()) { app.quit(); process.exit(0); }
+
+let win = null;
+let tray = null;
+let quitting = false;
+let dataDir = null;
+let unread = 0;
+
+// Copia temas/mods/interface para uma pasta editável e liga o servidor local.
+// Se a porta 3000 estiver ocupada por outro programa, o servidor usa outra porta livre.
+async function startLocalServer() {
+  const dir = path.join(app.getPath('userData'), 'ressoa-dados');
+  const src = path.join(__dirname, 'app-src');
+  const copy = (rel, overwrite) => {
+    const from = path.join(src, rel), to = path.join(dir, rel);
+    if (fs.statSync(from).isDirectory()) { fs.mkdirSync(to, { recursive: true }); for (const f of fs.readdirSync(from)) copy(path.join(rel, f), overwrite); }
+    else if (overwrite || !fs.existsSync(to)) fs.writeFileSync(to, fs.readFileSync(from));
+  };
+  copy('public', true); copy('themes', false); copy('mods', false);
+  fs.mkdirSync(path.join(dir, 'data'), { recursive: true });
+  process.env.RESSOA_ROOT = dir;
+  process.env.PORT = String(PORT);
+  process.env.RESSOA_EMBEDDED = '1';
+  const srv = require('./app-src/server.js');
+  await new Promise(res => (srv.listening ? res() : srv.once('listening', res)));
+  localPort = srv.address().port;
+  return dir;
+}
+
+function setServer(url) {
+  const c = readConfig();
+  if (url) c.server = url.replace(/\/+$/, ''); else delete c.server;
+  writeConfig(c);
+  quitting = true;
+  app.relaunch(); app.exit(0);
+}
+
+function openConnectWindow() {
+  const w = new BrowserWindow({
+    width: 460, height: 320, parent: win, modal: true, resizable: false, minimizable: false, maximizable: false,
+    title: 'Conectar a um servidor', backgroundColor: '#15172b', icon: path.join(__dirname, 'icon.png'),
+    webPreferences: { preload: path.join(__dirname, 'preload.js') },
+  });
+  w.setMenu(null);
+  w.loadFile(path.join(__dirname, 'connect.html'), { query: { current: config.server || '' } });
+}
+
+function showWindow() {
+  if (!win) return;
+  if (win.isMinimized()) win.restore();
+  win.show(); win.focus();
+}
+
+// ---------- IPC ----------
+ipcMain.handle('set-server', (_e, url) => setServer(url));
+
+// menu do botão ☰ na barra de título
+ipcMain.on('app-menu', (_e, { x, y }) => {
+  Menu.buildFromTemplate([
+    { label: 'Conectar a outro servidor…', click: openConnectWindow },
+    { label: 'Usar meu servidor (este PC)', enabled: !!config.server, click: () => setServer('') },
+    { type: 'separator' },
+    ...(dataDir ? [{ label: 'Abrir pasta de dados', click: () => shell.openPath(dataDir) }] : []),
+    { label: 'Recarregar', click: () => win.reload() },
+    { label: 'Ferramentas de desenvolvedor (mods)', click: () => win.webContents.toggleDevTools() },
+    { type: 'separator' },
+    { label: 'Sair do Ressoa', click: () => { quitting = true; app.quit(); } },
+  ]).popup({ window: win, x: Math.round(x), y: Math.round(y) });
+});
+
+// cores dos botões nativos (minimizar/maximizar/fechar) acompanham o tema
+ipcMain.on('titlebar-colors', (_e, { color, symbolColor }) => {
+  try { win?.setTitleBarOverlay({ color, symbolColor, height: 36 }); } catch {}
+});
+
+// contador de não lidas: ícone na barra de tarefas, bandeja e piscar
+const badge = nativeImage.createFromPath(path.join(__dirname, 'badge.png'));
+ipcMain.on('unread', (_e, count) => {
+  const grew = count > unread;
+  unread = count;
+  if (process.platform === 'win32') win?.setOverlayIcon(count ? badge : null, count ? `${count} não lidas` : '');
+  else app.setBadgeCount?.(count);
+  tray?.setToolTip(count ? `Ressoa (${count} não lidas)` : 'Ressoa');
+  if (grew && win && !win.isFocused()) win.flashFrame(true);
+});
+ipcMain.on('attention', () => { if (win && !win.isFocused()) win.flashFrame(true); });
+
+ipcMain.handle('get-prefs', () => ({ ...prefs(), openAtLogin: app.getLoginItemSettings().openAtLogin }));
+ipcMain.handle('set-prefs', (_e, p) => {
+  const c = readConfig();
+  c.prefs = { ...c.prefs, ...(typeof p.closeToTray === 'boolean' ? { closeToTray: p.closeToTray } : {}) };
+  writeConfig(c);
+  if (typeof p.openAtLogin === 'boolean') app.setLoginItemSettings({ openAtLogin: p.openAtLogin, args: ['--hidden'] });
+  return true;
+});
+
+// ---- link público para amigos (servidor no próprio PC) ----
+const tunnel = new Tunnel(path.join(app.getPath('userData'), 'bin'));
+ipcMain.handle('tunnel-status', () => ({ available: !config.server, url: tunnel.url }));
+ipcMain.handle('tunnel-start', async e => {
+  if (config.server) throw new Error('Você está conectado ao servidor de outra pessoa.');
+  return tunnel.start(localPort, p => e.sender.send('tunnel-progress', p));
+});
+ipcMain.handle('tunnel-stop', () => { tunnel.stop(); return true; });
+ipcMain.handle('copy-text', (_e, text) => { clipboard.writeText(String(text)); return true; });
+
+// ---- seletor de tela/janela para compartilhamento ----
+let pendingPick = null;
+ipcMain.on('screen-picked', (_e, id, withAudio) => {
+  if (!pendingPick) return;
+  const { sources, callback } = pendingPick;
+  pendingPick = null;
+  const source = sources.find(s => s.id === id);
+  if (!source) return callback({});
+  // No Windows o som do PC vem do "loopback". O próprio Ressoa (vozes da chamada) é excluído pelo
+  // pedido restrictOwnAudio feito na página; se o sistema não suportar, a página desliga esse áudio.
+  callback(process.platform === 'win32' && withAudio ? { video: source, audio: 'loopback' } : { video: source });
+});
+
+function createTray() {
+  tray = new Tray(nativeImage.createFromPath(path.join(__dirname, 'tray.png')));
+  tray.setToolTip('Ressoa');
+  tray.setContextMenu(Menu.buildFromTemplate([
+    { label: 'Abrir o Ressoa', click: showWindow },
+    { type: 'separator' },
+    { label: 'Sair do Ressoa', click: () => { quitting = true; app.quit(); } },
+  ]));
+  tray.on('click', showWindow);
+}
+
+function createWindow() {
+  const startHidden = process.argv.includes('--hidden');
+  win = new BrowserWindow({
+    width: 1280, height: 800, minWidth: 900, minHeight: 560, title: 'Ressoa', backgroundColor: '#0f1020',
+    icon: path.join(__dirname, 'icon.png'),
+    show: false,
+    titleBarStyle: 'hidden',
+    titleBarOverlay: { color: '#0f1020', symbolColor: '#e8e9ff', height: 36 },
+    webPreferences: { preload: path.join(__dirname, 'preload.js'), spellcheck: true },
+  });
+  win.setMenu(null);
+  Menu.setApplicationMenu(null);
+  win.once('ready-to-show', () => { if (!startHidden) win.show(); });
+  win.on('focus', () => win.flashFrame(false));
+
+  // fechar no X: vai para a bandeja (o servidor continua ligado para os amigos)
+  let trayHintShown = false;
+  win.on('close', e => {
+    if (quitting || !prefs().closeToTray) return;
+    e.preventDefault();
+    win.hide();
+    if (!trayHintShown && Notification.isSupported()) {
+      trayHintShown = true;
+      new Notification({ title: 'O Ressoa continua aberto', body: 'Ele fica na bandeja, perto do relógio. Para fechar de vez, use "Sair do Ressoa".', icon: path.join(__dirname, 'icon.png'), silent: true }).show();
+    }
+  });
+
+  const wc = win.webContents;
+  const ses = wc.session;
+  ses.setPermissionRequestHandler((_wc, perm, cb) => cb(['media', 'display-capture', 'notifications', 'clipboard-sanitized-write', 'fullscreen'].includes(perm)));
+  ses.setPermissionCheckHandler(() => true);
+  ses.setDisplayMediaRequestHandler(async (_req, callback) => {
+    const sources = await desktopCapturer.getSources({ types: ['screen', 'window'], thumbnailSize: { width: 320, height: 180 }, fetchWindowIcons: false });
+    if (!sources.length) return callback({});
+    pendingPick = { sources, callback };
+    wc.send('pick-screen', sources.map(s => ({ id: s.id, name: s.name, thumb: s.thumbnail.toDataURL() })), process.platform === 'win32');
+  });
+
+  // links abrem no navegador do sistema; a janela nunca sai do Ressoa
+  wc.setWindowOpenHandler(({ url }) => { if (/^https?:/.test(url)) shell.openExternal(url); return { action: 'deny' }; });
+  wc.on('will-navigate', (e, url) => {
+    if (new URL(url).origin !== new URL(targetUrl()).origin && !url.startsWith('file:')) { e.preventDefault(); shell.openExternal(url); }
+  });
+
+  // atalhos: sem F5/Ctrl+R de navegador; zoom com Ctrl +/-/0; F12/Ctrl+Shift+I para quem faz mods
+  wc.on('before-input-event', (e, input) => {
+    if (input.type !== 'keyDown') return;
+    const ctrl = input.control || input.meta;
+    const key = input.key.toLowerCase();
+    if (key === 'f5' || (ctrl && key === 'r')) e.preventDefault();
+    else if (ctrl && (key === '=' || key === '+')) { wc.setZoomLevel(Math.min(wc.getZoomLevel() + 0.5, 4)); e.preventDefault(); }
+    else if (ctrl && key === '-') { wc.setZoomLevel(Math.max(wc.getZoomLevel() - 0.5, -3)); e.preventDefault(); }
+    else if (ctrl && key === '0') { wc.setZoomLevel(0); e.preventDefault(); }
+    else if (key === 'f12' || (ctrl && input.shift && key === 'i')) { wc.toggleDevTools(); e.preventDefault(); }
+  });
+
+  // menu de contexto nativo (copiar/colar, links, imagens, correção ortográfica)
+  wc.on('context-menu', (_e, p) => {
+    const items = [];
+    if (p.misspelledWord) {
+      for (const s of p.dictionarySuggestions.slice(0, 5)) items.push({ label: s, click: () => wc.replaceMisspelling(s) });
+      if (items.length) items.push({ type: 'separator' });
+    }
+    if (p.linkURL && /^https?:/.test(p.linkURL)) {
+      items.push({ label: 'Abrir link', click: () => shell.openExternal(p.linkURL) }, { label: 'Copiar link', click: () => clipboard.writeText(p.linkURL) }, { type: 'separator' });
+    }
+    if (p.mediaType === 'image') items.push({ label: 'Copiar imagem', click: () => wc.copyImageAt(p.x, p.y) }, { type: 'separator' });
+    if (p.isEditable) items.push({ label: 'Recortar', role: 'cut', enabled: p.editFlags.canCut }, { label: 'Copiar', role: 'copy', enabled: p.editFlags.canCopy }, { label: 'Colar', role: 'paste', enabled: p.editFlags.canPaste }, { type: 'separator' }, { label: 'Selecionar tudo', role: 'selectAll' });
+    else if (p.selectionText) items.push({ label: 'Copiar', role: 'copy' });
+    while (items.length && items.at(-1).type === 'separator') items.pop();
+    if (items.length) Menu.buildFromTemplate(items).popup({ window: win });
+  });
+
+  win.loadURL(targetUrl()).catch(() => {
+    win.loadFile(path.join(__dirname, 'connect.html'), { query: { current: config.server || '', error: '1' } });
+  });
+}
+
+app.on('second-instance', showWindow);
+app.on('before-quit', () => { quitting = true; tunnel.stop(); });
+
+app.whenReady().then(async () => {
+  if (!config.server) {
+    try { dataDir = await startLocalServer(); } catch (e) { console.error('Falha ao iniciar servidor local', e); }
+  }
+  createTray();
+  createWindow();
+  powerMonitor.on('shutdown', () => { quitting = true; app.quit(); }); // não segura o desligamento do Windows
+});
+
+app.on('window-all-closed', () => { if (quitting || !prefs().closeToTray) app.quit(); });

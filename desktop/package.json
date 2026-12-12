@@ -1,0 +1,54 @@
+{
+  "name": "ressoa-desktop",
+  "productName": "Ressoa",
+  "version": "0.3.0",
+  "description": "Ressoa: texto, voz e compartilhamento de tela",
+  "author": "Ressoa",
+  "main": "main.js",
+  "scripts": {
+    "prepare-src": "node prepare.js",
+    "start": "node prepare.js && electron .",
+    "dist:win": "node prepare.js && electron-builder --win zip --x64 && node build/make-installer.js",
+    "dist:linux": "node prepare.js && electron-builder --linux AppImage --x64",
+    "dist:mac": "node prepare.js && electron-builder --mac zip"
+  },
+  "dependencies": {
+    "ws": "^8.18.0"
+  },
+  "devDependencies": {
+    "electron": "^45.7.0",
+    "electron-builder": "^26.0.0",
+    "png-to-ico": "^3.0.2",
+    "resedit": "^3.1.1"
+  },
+  "build": {
+    "appId": "app.ressoa.desktop",
+    "productName": "Ressoa",
+    "files": [
+      "main.js",
+      "preload.js",
+      "tunnel.js",
+      "connect.html",
+      "icon.png",
+      "tray.png",
+      "badge.png",
+      "app-src/**/*",
+      "node_modules/ws/**/*",
+      "package.json"
+    ],
+    "asar": true,
+    "icon": "icon.png",
+    "directories": {
+      "output": "dist"
+    },
+    "win": {
+      "signAndEditExecutable": false,
+      "icon": "build/icon.ico",
+      "artifactName": "Ressoa-${version}-${arch}.${ext}"
+    },
+    "linux": {
+      "category": "Network"
+    },
+    "afterPack": "build/afterPack.js"
+  }
+}
